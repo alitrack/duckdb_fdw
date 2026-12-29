@@ -72,6 +72,13 @@ if(WIN32)
     endif()
 
     target_link_libraries(duckdb_fdw PRIVATE postgres.lib duckdb)
+    if(MSVC)
+        # Delay-load duckdb.dll so _PG_init can preload the copy deployed
+        # next to duckdb_fdw.dll (in the PostgreSQL lib directory) before
+        # the first DuckDB call resolves it.
+        target_link_options(duckdb_fdw PRIVATE "/DELAYLOAD:duckdb.dll")
+        target_link_libraries(duckdb_fdw PRIVATE delayimp.lib)
+    endif()
 else()
     # Explicitly activate GNU extensions needed by runtime_guard.c on Linux
     target_compile_definitions(duckdb_fdw PRIVATE _GNU_SOURCE)
