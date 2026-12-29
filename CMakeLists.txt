@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(duckdb_fdw LANGUAGES C CXX)
 
-set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 11)
 
 # --- 1. Locate PostgreSQL Installation Environment ---
