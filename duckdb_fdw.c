@@ -51,6 +51,11 @@
 
 PG_MODULE_MAGIC;
 
+/* Before PostgreSQL 16, fmgr.h did not declare the module init hook. */
+#if PG_VERSION_NUM < 160000
+extern PGDLLEXPORT void _PG_init(void);
+#endif
+
 #define DUCKDB_EPOCH_DIFF_DAYS 10957
 #define DUCKDB_EPOCH_DIFF_MICROS INT64CONST(946684800000000)
 
@@ -3420,9 +3425,66 @@ duckdb_fdw_check_unsupported_pg_duckdb_coexistence(bool *newval, void **extra, G
 	return true;
 }
 
+#ifdef _WIN32
+#include <wchar.h>
+
+static void
+duckdb_fdw_preload_windows_lib(void)
+{
+	HMODULE		self = NULL;
+	wchar_t		path[MAX_PATH];
+	DWORD		len;
+	wchar_t	   *slash;
+
+	if (!GetModuleHandleExW(
+			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+			GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			(LPCWSTR) &duckdb_fdw_preload_windows_lib,
+			&self))
+		return;
+
+	len = GetModuleFileNameW(self, path, MAX_PATH);
+	if (len == 0 || len >= MAX_PATH)
+		return;
+
+	slash = wcsrchr(path, L'\\');
+	if (slash == NULL)
+		slash = wcsrchr(path, L'/');
+	if (slash == NULL)
+		return;
+
+	if ((size_t) (slash - path + 1) + wcslen(L"duckdb.dll") + 1 > MAX_PATH)
+		return;
+
+	wcscpy(slash + 1, L"duckdb.dll");
+
+	/* An absent DLL is normal for delay-loading from bin or PATH. */
+	if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+	{
+		DWORD		err = GetLastError();
+
+		if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+			return;
+	}
+
+	if (LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH) == NULL &&
+		LoadLibraryW(path) == NULL)
+	{
+		DWORD		err = GetLastError();
+
+		ereport(WARNING,
+				(errmsg("duckdb_fdw: could not preload duckdb.dll next to duckdb_fdw.dll (error %lu)",
+						err)));
+	}
+}
+#endif
+
 void
 _PG_init(void)
 {
+#ifdef _WIN32
+	duckdb_fdw_preload_windows_lib();
+#endif
 	DefineCustomBoolVariable(
 		"duckdb_fdw.allow_unsupported_pg_duckdb_coexistence",
 		"Allow duckdb_fdw to continue in an unsupported backend-local pg_duckdb coexistence state.",
